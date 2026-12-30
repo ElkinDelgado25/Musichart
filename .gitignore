@@ -1,0 +1,12 @@
+.DS_Store
+.build/
+.swiftpm/
+DerivedData/
+xtool/
+.bsp/
+xcuserdata/
+*.xcuserstate
+*.ipa
+*.mobileprovision
+*.p12
+/Config/Info.xtool.plist
