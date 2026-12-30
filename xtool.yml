@@ -1,0 +1,4 @@
+version: 1
+bundleID: app.musichart.ios
+infoPath: Config/Info.xtool.plist
+iconPath: Musichart/Assets.xcassets/AppIcon.appiconset/light.png
