@@ -1,46 +1,55 @@
 import AVKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct NowPlayingView: View {
+    private struct LyricsRequest: Equatable {
+        let id: String?
+        let attempt: Int
+    }
+
     @Environment(PlaybackCenter.self) private var playback
     @Environment(Library.self) private var library
     @Environment(\.dismiss) private var dismiss
     @State private var showsQueue = false
     @State private var selectedSong: SavedSong?
     @State private var scrub: Double?
+    @State private var lyrics: SyncedLyrics?
+    @State private var lyricsProblem: String?
+    @State private var lyricSongID: String?
+    @State private var lyricsAttempt = 0
+    @State private var importsLyrics = false
+    @State private var importSongID: String?
+    @State private var lyricsImportProblem: String?
 
     var body: some View {
         GeometryReader { screen in
-            let artSize = max(0, min(screen.size.width - 48, screen.size.height * 0.51, 480))
+            let wide = screen.size.width >= 620
             ScrollView {
-                VStack(spacing: 20) {
-                    Button("Minimizar reproductor", systemImage: "chevron.down") { dismiss() }
-                        .labelStyle(.iconOnly)
-                        .font(.subheadline.weight(.semibold))
-                        .buttonStyle(.glass)
-                        .buttonBorderShape(.circle)
-                        .frame(minHeight: 44)
-
+                Group {
                     if let item = playback.current {
-                        CoverView(cover: item.track.cover, seed: Sleeve.seed(for: item.id), side: 1000, file: item.url)
-                            .frame(width: artSize, height: artSize)
-                            .clipShape(.rect(cornerRadius: 25))
-                            .shadow(color: .black.opacity(0.28), radius: 24, y: 14)
-                        trackInfo(item)
-                        timeline
-                        transport
-                        actions
-                    }
-                    if let problem = playback.problem {
-                        Text(problem)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        if wide {
+                            let available = screen.size.width - 72
+                            HStack(alignment: .center, spacing: 24) {
+                                player(item, artSize: min(250, available * 0.25, screen.size.height * 0.42), wide: true)
+                                    .frame(width: available * 0.59)
+                                lyricPane(for: item)
+                                    .padding(.top, 4)
+                                    .frame(width: available * 0.41, alignment: .leading)
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: 24) {
+                                player(item, artSize: max(0, min(screen.size.width - 48, screen.size.height * 0.28, 248)), wide: false)
+                                lyricPane(for: item)
+                            }
+                            .frame(maxWidth: 500)
+                        }
+                    } else {
+                        minimize
                     }
                 }
-                .frame(maxWidth: 500)
                 .padding(.horizontal, 24)
-                .padding(.vertical, 12)
+                .padding(.vertical, 18)
                 .frame(width: screen.size.width)
             }
             .scrollBounceBehavior(.basedOnSize)
@@ -49,8 +58,177 @@ struct NowPlayingView: View {
         .background { backdrop.ignoresSafeArea() }
         .preferredColorScheme(.dark)
         .onChange(of: playback.current?.id) { _, _ in scrub = nil }
+        .task(id: LyricsRequest(id: playback.current?.id, attempt: lyricsAttempt)) { await loadLyrics() }
+        .fileImporter(
+            isPresented: $importsLyrics,
+            allowedContentTypes: [UTType(filenameExtension: "lrc") ?? .plainText, .plainText]
+        ) { result in
+            guard let id = importSongID else { return }
+            Task { await importLyrics(result, for: id) }
+        }
+        .alert("Importar letra", isPresented: Binding(
+            get: { lyricsImportProblem != nil },
+            set: { if !$0 { lyricsImportProblem = nil } }
+        )) {
+            Button("Aceptar", role: .cancel) { lyricsImportProblem = nil }
+        } message: {
+            Text(lyricsImportProblem ?? "")
+        }
         .sheet(isPresented: $showsQueue) { PlaybackQueueView() }
         .sheet(item: $selectedSong) { SongPlaylistPicker(song: $0) }
+    }
+
+    private var minimize: some View {
+        Button("Minimizar reproductor", systemImage: "chevron.down") { dismiss() }
+            .labelStyle(.iconOnly)
+            .font(.subheadline.weight(.semibold))
+            .buttonStyle(.glass)
+            .buttonBorderShape(.circle)
+            .frame(minHeight: 44)
+    }
+
+    private func player(_ item: PlaybackItem, artSize: CGFloat, wide: Bool) -> some View {
+        VStack(spacing: wide ? 12 : 15) {
+            HStack(spacing: 11) {
+                playerMark
+                    .resizable()
+                    .frame(width: 40, height: 40)
+                    .clipShape(.rect(cornerRadius: 9))
+                    .accessibilityLabel("Musichart")
+                VStack(alignment: .leading, spacing: 3) {
+                    if let album = item.track.album, !album.isEmpty {
+                        Text(album).font(.subheadline.weight(.bold)).lineLimit(2)
+                    }
+                    Text(item.track.artist.isEmpty ? "Musichart" : item.track.artist)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.75))
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+                minimize
+            }
+            if wide {
+                HStack(alignment: .center, spacing: 16) {
+                    artwork(item, size: artSize)
+                    trackInfo(item, wide: true)
+                        .padding(.top, 8)
+                }
+            } else {
+                artwork(item, size: artSize)
+                trackInfo(item, wide: false)
+            }
+            timeline
+            transport
+            if !wide { actions }
+            if let problem = playback.problem {
+                Text(problem)
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private var playerMark: Image {
+        #if SWIFT_PACKAGE
+        Image("MusichartMark", bundle: .module)
+        #else
+        Image("MusichartMark")
+        #endif
+    }
+
+    private func artwork(_ item: PlaybackItem, size: CGFloat) -> some View {
+        CoverView(cover: item.track.cover, seed: Sleeve.seed(for: item.id), side: 800, file: item.url)
+            .frame(width: size, height: size)
+            .clipShape(.rect(cornerRadius: 22))
+            .shadow(color: .black.opacity(0.28), radius: 20, y: 10)
+    }
+
+    @ViewBuilder
+    private func lyricPane(for item: PlaybackItem) -> some View {
+        if lyricSongID == item.id, let lyrics {
+            TimelineView(.animation(minimumInterval: 0.08, paused: scrub != nil || !playback.isPlaying)) { _ in
+                let frame = lyrics.frame(at: scrub ?? playback.lyricPosition, duration: playback.duration)
+                VStack(alignment: .leading, spacing: 15) {
+                    if frame.line > 0 { quietLine(lyrics.lines[frame.line - 1]) }
+                    Text(highlighted(lyrics.lines[frame.line], word: frame.word))
+                        .font(.largeTitle.weight(.bold))
+                        .fixedSize(horizontal: false, vertical: true)
+                    ForEach((frame.line + 1)..<min(frame.line + 3, lyrics.lines.count), id: \.self) { index in
+                        quietLine(lyrics.lines[index])
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHint(lyrics.estimatesWordTiming ? "El tiempo de algunas palabras es aproximado." : "")
+            }
+        } else if lyricSongID == item.id, let lyricsProblem {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(lyricsProblem)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.75))
+                Button("Buscar de nuevo") { lyricsAttempt += 1 }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color(hex: 0xFFC2D1))
+            }
+            .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
+        } else {
+            ProgressView()
+                .tint(.white)
+                .accessibilityLabel("Buscando la letra")
+                .frame(maxWidth: .infinity, minHeight: 100)
+        }
+    }
+
+    private func quietLine(_ line: SyncedLyrics.Line) -> some View {
+        Text(line.text)
+            .font(.title3.weight(.medium))
+            .foregroundStyle(.white.opacity(0.62))
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func highlighted(_ line: SyncedLyrics.Line, word active: Int?) -> AttributedString {
+        var lineText = AttributedString()
+        for (index, word) in line.words.enumerated() {
+            if index > 0 { lineText += AttributedString(" ") }
+            var token = AttributedString(word.text)
+            token.foregroundColor = index == active ? Color(hex: 0xFF8CA9) : .white
+            lineText += token
+        }
+        return lineText
+    }
+
+    private func loadLyrics() async {
+        guard let track = playback.current?.track else { return }
+        if lyricSongID != track.id {
+            lyrics = nil
+            lyricSongID = track.id
+        }
+        lyricsProblem = nil
+        do {
+            let downloaded = try await LyricsLibrary.shared.lyrics(for: track, duration: playback.duration)
+            guard !Task.isCancelled, playback.current?.id == track.id else { return }
+            lyrics = downloaded
+        } catch {
+            guard !Task.isCancelled, playback.current?.id == track.id, lyrics == nil else { return }
+            lyricsProblem = (error as? LyricsLibrary.Problem)?.errorDescription ?? "No se pudo descargar la letra."
+        }
+    }
+
+    private func importLyrics(_ result: Result<URL, Error>, for id: String) async {
+        do {
+            let url = try result.get()
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            let imported = try await LyricsLibrary.shared.importLRC(data, for: id)
+            guard playback.current?.id == id else { return }
+            lyricSongID = id
+            lyrics = imported
+            lyricsProblem = nil
+        } catch {
+            guard playback.current?.id == id else { return }
+            lyricsImportProblem = (error as? LyricsLibrary.Problem)?.errorDescription ?? "No se pudo abrir el archivo de letra."
+        }
     }
 
     private var backdrop: some View {
@@ -76,23 +254,24 @@ struct NowPlayingView: View {
         .accessibilityHidden(true)
     }
 
-    private func trackInfo(_ item: PlaybackItem) -> some View {
+    private func trackInfo(_ item: PlaybackItem, wide: Bool) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(item.track.title)
-                    .font(.title2.weight(.bold))
-                    .lineLimit(2)
-                    .accessibilityAddTraits(.isHeader)
-                if !item.track.artist.isEmpty {
-                    Text(item.track.artist)
-                        .foregroundStyle(.white.opacity(0.72))
-                        .lineLimit(2)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(item.track.title)
+                .font((wide ? Font.largeTitle : .title2).weight(.bold))
+                .lineLimit(wide ? 3 : 2)
+                .minimumScaleFactor(0.78)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Menu("Más opciones", systemImage: "ellipsis") {
                 if let song = library.song(item.id) {
                     Button("Añadir a playlist", systemImage: "text.badge.plus") { selectedSong = song }
+                }
+                Button("Importar archivo LRC", systemImage: "text.document") {
+                    importSongID = item.id
+                    importsLyrics = true
+                }
+                if wide {
+                    Button("Cola de reproducción", systemImage: "list.bullet") { showsQueue = true }
                 }
                 ShareLink(item: item.url)
             }

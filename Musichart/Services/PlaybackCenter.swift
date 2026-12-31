@@ -21,6 +21,7 @@ final class PlaybackCenter: NSObject, AVAudioPlayerDelegate {
     @ObservationIgnored private var resumeAfterInterruption = false
 
     var current: PlaybackItem? { queue.current }
+    var lyricPosition: TimeInterval { isPlaying ? audio?.currentTime ?? elapsed : elapsed }
 
     override init() {
         super.init()

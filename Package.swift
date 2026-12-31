@@ -19,7 +19,8 @@ if Context.environment["MUSICHART_IOS_BUILD"] == "1" {
                     .product(name: "lame", package: "swift-lame"),
                 ],
                 path: "Musichart",
-                exclude: ["Assets.xcassets"]
+                exclude: ["Assets.xcassets"],
+                resources: [.process("Resources")]
             ),
         ]
     )
