@@ -5,10 +5,10 @@ struct MusichartApp: App {
     @Environment(\.scenePhase) private var phase
     @State private var library: Library
     @State private var downloads: DownloadCenter
-    @State private var playback = PlaybackCenter()
+    @State private var playback = PlaybackCenter.shared
 
     init() {
-        let library = Library()
+        let library = Library.shared
         _library = State(initialValue: library)
         _downloads = State(initialValue: DownloadCenter(
             library: library,

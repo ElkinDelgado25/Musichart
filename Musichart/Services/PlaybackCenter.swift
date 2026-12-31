@@ -6,6 +6,8 @@ import UIKit
 @MainActor
 @Observable
 final class PlaybackCenter: NSObject, AVAudioPlayerDelegate {
+    static let shared = PlaybackCenter()
+
     private(set) var queue = PlaybackQueue()
     private(set) var isPlaying = false
     private(set) var elapsed = 0.0
@@ -33,14 +35,14 @@ final class PlaybackCenter: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    func play(_ items: [PlaybackItem], from id: String? = nil) {
+    func play(_ items: [PlaybackItem], from id: String? = nil, opensPlayer: Bool = true) {
         guard !items.isEmpty else {
             problem = "Guarda o importa una canción para reproducirla."
             return
         }
         queue.load(items, startingAt: id)
         startCurrent()
-        showsPlayer = isPlaying
+        if opensPlayer { showsPlayer = isPlaying }
     }
 
     func select(_ id: String) {

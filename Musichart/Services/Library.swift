@@ -30,6 +30,8 @@ struct UserPlaylist: Codable, Identifiable, Hashable, Sendable {
 @MainActor
 @Observable
 final class Library {
+    static let shared = Library()
+
     private struct Contents: Codable {
         var collections: [SavedCollection] = []
         var songs: [String: SavedSong] = [:]
