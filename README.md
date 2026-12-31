@@ -25,6 +25,7 @@
 | Biblioteca | Importa audio desde Archivos y organiza tu colección en playlists editables. |
 | Reproductor | Escucha archivos guardados, explora la cola y usa reproducción aleatoria, repetición y AirPlay. |
 | Portadas | El reproductor muestra la portada incorporada en cada archivo cuando está disponible. |
+| Letras | Descarga letras sincronizadas de LRCLIB al abrir el reproductor, con una copia disponible sin conexión. En el menú de la canción también puedes importar un archivo LRC. |
 | Playlists | Abre enlaces de YouTube y YouTube Music, selecciona pistas y consulta el avance de la cola. |
 | MP3 | Guarda las nuevas descargas como MP3 con título, artista, álbum y portada. |
 
@@ -53,6 +54,12 @@ MUSICHART_IOS_BUILD=1 xtool dev run --usb
 
 El archivo `Config/Info.xtool.plist` es local. Para las tareas de descarga prolongadas en segundo plano, configura `BGTaskSchedulerPermittedIdentifiers` con el identificador de la app firmada seguido de `.descarga.*`.
 
+### CarPlay
+
+Musichart ofrece la biblioteca y la pantalla En reproducción de Apple cuando el App ID y el perfil de firma tienen aprobado el permiso de audio de CarPlay. Tras la aprobación, indica `entitlementsPath: Config/CarPlay.entitlements` en `xtool.yml` o usa `Config/CarPlay.entitlements` como valor de `MUSICHART_CARPLAY_ENTITLEMENTS` al compilar con Xcode. [Requisitos de Apple](https://developer.apple.com/documentation/carplay/preparing-your-ios-app-for-carplay-development)
+
+En el iPhone, el reproductor horizontal reparte el espacio 59/41 con las letras a la derecha. El resaltado sigue las marcas de cada palabra si el archivo las trae. Con letras que solo marcan el inicio de cada línea, estima el tiempo de las palabras.
+
 ## Pruebas
 
 Desde la raíz del repositorio, ejecuta:
@@ -61,7 +68,7 @@ Desde la raíz del repositorio, ejecuta:
 swift test
 ```
 
-Las pruebas del núcleo cubren enlaces y listas con respuestas simuladas, orden de reproducción, integridad de los tramos de audio y metadatos ID3. Se ejecutan también en Linux.
+Las pruebas del núcleo cubren enlaces y listas con respuestas simuladas, orden de reproducción, integridad de los tramos de audio, metadatos ID3 y tiempos de las letras. Se ejecutan también en Linux.
 
 ## Estructura
 
